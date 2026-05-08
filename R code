@@ -1,0 +1,2993 @@
+install.packages(c(
+  "ggplot2",
+  "dplyr",
+  "lme4",
+  "lmerTest",
+  "performance",
+  "tidyr"
+))
+install.packages("writexl")
+install.packages(c("mgcv"))
+install.packages("emmeans")
+
+library(ggplot2)  #for plotting
+library(dplyr)   #for data 
+library(lme4)  # for linear mixed effect modeling
+library(lmerTest)
+library(nlme) # for linear mixed effect modeling
+library(performance) # checking model assumptions
+library(mgcv) # for GAM analysis
+library(tidyr) # to flip the table from long format to wider format
+
+
+setwd("C:/Users...") # this is to set the directory
+
+
+
+################################################################################ Data including annual mean GWT data
+dataI<-read.csv("GWT 2003-2025.csv",header=T,as.is=T,na.strings="#N/A") #uploading the data as .csv format
+
+########################################### Converting "Species" as factor because we need to do analysis based on species 
+dataI$Species <- as.factor(dataI$Species)
+
+dataI$gwt <- NULL
+
+################################################################################ Calculating annual mean for GWT
+target_months <- c("4", "5", "6", "7", "8", "9")
+
+annual_datagwt <- dataI %>%
+  filter(Month %in% target_months) %>%
+  mutate(Month = factor(Month, levels = target_months)) %>%
+  group_by(Year, Plot, Species) %>%
+  summarise(
+    n = n(),
+    #GWT
+    mean_gwt = mean(GWT, na.rm = TRUE),
+    sd_gwt   = sd(GWT, na.rm = TRUE),
+    se_gwt   = sd_gwt / sqrt(n),
+    cv_gwt   = ifelse(mean_gwt == 0, NA, (sd_gwt / mean_gwt) * 100),
+    #EC
+    mean_EC = mean(EC, na.rm = TRUE),
+    sd_EC   = sd(EC, na.rm = TRUE),
+    se_EC   = sd_EC / sqrt(n),
+    cv_EC   = ifelse(mean_EC == 0, NA, (sd_EC / mean_EC) * 100),
+    
+    .groups = "drop"
+  ) 
+
+####################################################################### C13 data
+C13data=read.csv("13C_2003-2025_Imane.csv",header=T,as.is=T,na.strings="#N/A")
+
+C13data$Species <- as.factor(C13data$Species)
+
+####################################################################### descriptive statistics 
+gwt_stats <- dataI %>%
+  summarise(
+    mean = mean(GWT, na.rm = TRUE),
+    sd   = sd(GWT, na.rm = TRUE),
+    se   = sd / sqrt(sum(!is.na(GWT))),
+    cv   = (sd / mean) * 100,
+    min  = min(GWT, na.rm = TRUE),
+    max  = max(GWT, na.rm = TRUE),
+    n    = sum(!is.na(GWT))
+  )
+
+gwt_stats
+
+
+c13_species_stats <- C13data %>%
+  group_by(Species) %>%
+  summarise(
+    mean = mean(X13C_mean, na.rm = TRUE),
+    sd   = sd(X13C_mean, na.rm = TRUE),
+    se   = sd / sqrt(sum(!is.na(X13C_mean))),
+    cv   = (sd / mean) * 100,
+    min  = min(X13C_mean, na.rm = TRUE),
+    max  = max(X13C_mean, na.rm = TRUE),
+    n    = sum(!is.na(X13C_mean)),
+    .groups = "drop"
+  )
+
+c13_species_stats
+
+ec_stats <- dataI %>%
+  summarise(
+    mean = mean(EC, na.rm = TRUE),
+    sd   = sd(EC, na.rm = TRUE),
+    se   = sd / sqrt(sum(!is.na(EC))),
+    cv   = (sd / mean) * 100,
+    min  = min(EC, na.rm = TRUE),
+    max  = max(EC, na.rm = TRUE),
+    n    = sum(!is.na(EC))
+  )
+
+ec_stats
+
+
+library(dplyr)
+
+# 1️⃣ GWT (overall)
+gwt_stats <- dataI %>%
+  summarise(
+    Variable = "GWT",
+    Group = "All",
+    Mean = mean(GWT, na.rm = TRUE),
+    SD   = sd(GWT, na.rm = TRUE),
+    SE   = SD / sqrt(sum(!is.na(GWT))),
+    Min  = min(GWT, na.rm = TRUE),
+    Max  = max(GWT, na.rm = TRUE),
+    n    = sum(!is.na(GWT))
+  )
+
+# 2️⃣ EC (overall)
+ec_stats <- dataI %>%
+  summarise(
+    Variable = "EC",
+    Group = "All",
+    Mean = mean(EC, na.rm = TRUE),
+    SD   = sd(EC, na.rm = TRUE),
+    SE   = SD / sqrt(sum(!is.na(EC))),
+    Min  = min(EC, na.rm = TRUE),
+    Max  = max(EC, na.rm = TRUE),
+    n    = sum(!is.na(EC))
+  )
+
+# 3️⃣ δ13C per species (corrected names)
+c13_stats <- C13data %>%
+  group_by(Species) %>%
+  summarise(
+    Variable = "δ13C",
+    Mean = mean(X13C_mean, na.rm = TRUE),
+    SD   = sd(X13C_mean, na.rm = TRUE),
+    SE   = SD / sqrt(sum(!is.na(X13C_mean))),
+    Min  = min(X13C_mean, na.rm = TRUE),
+    Max  = max(X13C_mean, na.rm = TRUE),
+    n    = sum(!is.na(X13C_mean)),
+    .groups = "drop"
+  ) %>%
+  rename(Group = Species)
+
+# 4️⃣ Combine all
+descriptive_table <- bind_rows(gwt_stats, ec_stats, c13_species_stats)
+
+# 5️⃣ Round values (optional)
+descriptive_table <- round(descriptive_table, 2)
+
+descriptive_table
+
+
+################################################################descriptive plot of C13
+library(dplyr)
+
+c13_yearly <- C13data %>%
+  group_by(Species, Year) %>%
+  summarise(
+    mean_d13C = mean(X13C_mean, na.rm = TRUE),
+    se = sd(X13C_mean, na.rm = TRUE) / sqrt(sum(!is.na(X13C_mean))),
+    .groups = "drop"
+  )
+library(ggplot2)
+
+ggplot(c13_yearly, aes(x = Year, y = mean_d13C, color = factor(Species))) +
+  
+  # Lines
+  geom_line(size = 1) +
+  
+  # Points
+  geom_point(size = 3) +
+  
+  # Error bars (SE)
+  geom_errorbar(aes(ymin = mean_d13C - se, ymax = mean_d13C + se),
+                width = 0.2) +
+  
+  # Nice species labels
+  scale_color_manual(
+    values = c("firebrick","forestgreen", "steelblue"),
+    labels = c(
+      "4" = "Elaeagnus angustifolia",
+      "8" = "Populus euphratica",
+      "13" = "Ulmus pumila"
+    ),
+    name = "Species"
+  ) +
+  
+  theme_bw(base_size = 14) +
+  
+  labs(
+    x = "Year",
+    y = expression(delta^{13}*C~"(‰)")
+  )
+
+################################################################# Heatmap of GWT
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Prepare data: mean GWT per Year × Month (Apr–Sep only)
+gwt_monthly <- dataI %>%
+  filter(Month %in% c(4, 5, 6, 7, 8, 9)) %>%
+  group_by(Year, Month) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  complete(
+    Year,
+    Month = c(4, 5, 6, 7, 8, 9)
+  )
+
+# Convert month numbers to labels
+gwt_monthly$Month <- factor(
+  gwt_monthly$Month,
+  levels = c(4, 5, 6, 7, 8, 9),
+  labels = c("Apr", "May", "Jun", "Jul", "Aug", "Sep")
+)
+
+# Plot heatmap
+ggplot(gwt_monthly, aes(x = Month, y = factor(Year), fill = mean_GWT)) +
+  geom_tile() +
+  scale_fill_gradient(
+    low = "lightblue",
+    high = "darkblue",
+    na.value = "white"
+  ) +
+  theme_bw(base_size = 14) +
+  labs(
+    x = "Month",
+    y = "Year",
+    fill = "GWT (cm)",
+    title = "Seasonal variation in groundwater table depth (April–September)"
+  )
+##################################################################### heatmap for EC
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+ec_monthly <- dataI %>%
+  filter(Month %in% c(4, 5, 6, 7, 8, 9)) %>%
+  group_by(Year, Month) %>%
+  summarise(
+    mean_EC = mean(EC, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  complete(
+    Year,
+    Month = c(4, 5, 6, 7, 8, 9)
+  )
+
+ec_monthly$Month <- factor(
+  ec_monthly$Month,
+  levels = c(4, 5, 6, 7, 8, 9),
+  labels = c("Apr", "May", "Jun", "Jul", "Aug", "Sep")
+)
+
+ggplot(ec_monthly, aes(x = Month, y = factor(Year), fill = mean_EC)) +
+  geom_tile(color = "white", linewidth = 0.3) +
+  scale_fill_gradient(
+    low = "mistyrose",
+    high = "firebrick",
+    na.value = "white"
+  ) +
+  scale_y_discrete(limits = rev) +
+  theme_bw(base_size = 14) +
+  theme(
+    panel.grid = element_blank()
+  ) +
+  labs(
+    x = "Month",
+    y = "Year",
+    fill = expression(EC~"(dS"~m^{-1}*")"),
+    title = "Seasonal variation in electrical conductivity (April–September)"
+  )
+######################################################### trend of EC
+ggplot(dataI, aes(x = Year, y = EC)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", se = TRUE) +
+  theme_bw() +
+  labs(
+    x = "Year",
+    y = "EC (dS m⁻¹)",
+    title = "Temporal trend in electrical conductivity"
+  )
+################### for August 
+ec_aug <- dataI %>%
+  filter(Month == 8)
+
+ggplot(ec_aug, aes(x = Year, y = EC)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = TRUE) +
+  theme_bw()
+
+############################################ Analyzing GWT trends over years usign GAM
+library(mgcv)
+
+annual_datagwt$Year <- as.numeric(annual_datagwt$Year)
+annual_datagwt$Plot <- as.factor(annual_datagwt$Plot)
+
+gam_gwt <- gam(
+  mean_gwt ~ s(Year, k = 8) + s(Plot, bs = "re"),
+  data = annual_datagwt,
+  method = "REML"
+)
+
+summary(gam_gwt)
+gam.check(gam_gwt)
+
+########################################## ANalysisng C13 GAM
+library(mgcv)
+
+C13data$Year <- as.numeric(C13data$Year)
+C13data$Plot <- as.factor(C13data$Plot)
+C13data$Species <- as.factor(C13data$Species)
+
+gam_c13 <- gam(
+  X13C_mean ~ Species + s(Year, by = Species, k = 6) + s(Plot, bs = "re"),
+  data = C13data,
+  method = "REML"
+)
+
+summary(gam_c13)
+
+###########################################################  Linear trend of GWT using September data
+library(dplyr)
+library(ggplot2)
+
+gwt_sep <- dataI %>%
+  filter(Month == 9) %>%
+  group_by(Year) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  )
+#scaling
+gwt_sep$Year_scaled <- scale(gwt_sep$Year)
+ 
+lm_sep_scaled <- lm(scale(mean_GWT) ~ Year, data = gwt_sep)
+summary(lm_sep_scaled)
+
+ggplot(gwt_sep, aes(x = Year, y = mean_GWT)) +
+  
+  geom_point(size = 2) +   # points
+  
+  geom_smooth(method = "lm", se = TRUE) +   # regression line + CI +
+  
+  scale_y_reverse() + 
+  
+  theme_bw(base_size = 14) +
+  
+  labs(
+    title = "Linear trend in groundwater table depth (September)",
+    x = "Year",
+    y = "GWT (cm)"
+  )
+
+################################################################################ Seasonal trend of GWT
+library(dplyr)
+library(ggplot2)
+
+data_season <- dataI %>%
+  filter(Month %in% c(4,5,6,7,8,9)) %>%
+  mutate(
+    Season = case_when(
+      Month %in% c(4,5) ~ "Early",
+      Month %in% c(6,7,8) ~ "Mid",
+      Month %in% c(9) ~ "Late"
+    )
+  )
+season_year <- data_season %>%
+  group_by(Year, Season) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    se_GWT = sd(GWT, na.rm = TRUE) / sqrt(n()),
+    .groups = "drop"
+  )
+
+ggplot(season_year, aes(x = Year, y = mean_GWT, color = Season)) +
+  
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  
+  geom_ribbon(aes(ymin = mean_GWT - se_GWT,
+                  ymax = mean_GWT + se_GWT,
+                  fill = Season),
+              alpha = 0.2,
+              color = NA) +
+  
+  scale_y_reverse() +   # important for GWT
+  
+  theme_bw(base_size = 14) +
+  
+  labs(
+    title = "Seasonal trend of groundwater table depth",
+    x = "Year",
+    y = "Mean GWT (cm)"
+  )
+############################################## test if seasona;ity is significant 
+data_season$Season <- factor(data_season$Season,
+                             levels = c("Early", "Mid", "Late"))
+library(lme4)
+library(lmerTest)
+
+model_season <- lmer(
+  GWT ~ Season + (1 | Plot) + (1 | Year),
+  data = data_season
+)
+
+anova(model_season)
+summary(model_season)
+############################################# effect of GWT on C13 (September)
+library(dplyr)
+library(lme4)
+library(lmerTest)
+
+# 1. Load data
+dataI <- read.csv("GWT 2003-2025.csv", header = TRUE, as.is = TRUE, na.strings = "#N/A")
+C13 <- read.csv("13C_2003-2025_Imane.csv", header = TRUE, as.is = TRUE, na.strings = "#N/A")
+
+# 2. Prepare September-only GWT per Plot × Year × Species
+gwt_sep <- dataI %>%
+  filter(Month == 9) %>%
+  group_by(Plot, Year, Species) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# 3. Prepare δ13C per Plot × Year × Species
+C13_plot_year <- C13 %>%
+  group_by(Plot, Year, Species) %>%
+  summarise(
+    mean_d13C = mean(X13C_mean, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# 4. Merge datasets
+merged_sep <- inner_join(
+  C13_plot_year,
+  gwt_sep,
+  by = c("Plot", "Year", "Species")
+)
+
+# 5. Convert grouping variables
+merged_sep$Plot <- as.factor(merged_sep$Plot)
+merged_sep$Species <- as.factor(merged_sep$Species)
+merged_sep$Year <- as.factor(merged_sep$Year)
+
+# 6. Mixed-effects model with Plot and Year as random effects
+model_sep <- lmer(
+  mean_d13C ~ Species * mean_GWT + (1 | Plot) + (1 | Year),
+  data = merged_sep
+)
+
+# 7. Results
+summary(model_sep)
+anova(model_sep)
+######################################################### effect of seasonal GWT on C13 
+
+library(dplyr)
+library(lme4)
+library(lmerTest)
+
+# -----------------------------
+# GWT seasonal data
+# -----------------------------
+gwt_early <- dataI %>%
+  filter(Month %in% c(4, 5)) %>%
+  group_by(Plot, Year, Species) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+gwt_mid <- dataI %>%
+  filter(Month %in% c(6, 7, 8)) %>%
+  group_by(Plot, Year, Species) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+gwt_late <- dataI %>%
+  filter(Month %in% c(9)) %>%
+  group_by(Plot, Year, Species) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# -----------------------------
+# C13 data
+# -----------------------------
+c13_plot_year <- C13data %>%
+  group_by(Plot, Year, Species) %>%
+  summarise(
+    mean_d13C = mean(X13C_mean, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# -----------------------------
+# Fix data types (IMPORTANT)
+# -----------------------------
+gwt_early$Plot <- as.character(gwt_early$Plot)
+gwt_mid$Plot   <- as.character(gwt_mid$Plot)
+gwt_late$Plot  <- as.character(gwt_late$Plot)
+
+c13_plot_year$Plot <- as.character(c13_plot_year$Plot)
+
+gwt_early$Species <- as.character(gwt_early$Species)
+gwt_mid$Species   <- as.character(gwt_mid$Species)
+gwt_late$Species  <- as.character(gwt_late$Species)
+
+c13_plot_year$Species <- as.character(c13_plot_year$Species)
+
+gwt_early$Year <- as.character(gwt_early$Year)
+gwt_mid$Year   <- as.character(gwt_mid$Year)
+gwt_late$Year  <- as.character(gwt_late$Year)
+
+c13_plot_year$Year <- as.character(c13_plot_year$Year)
+
+# -----------------------------
+# MERGE DATASETS (THIS WAS MISSING)
+# -----------------------------
+merged_early <- inner_join(c13_plot_year, gwt_early,
+                           by = c("Plot", "Year", "Species"))
+
+merged_mid <- inner_join(c13_plot_year, gwt_mid,
+                         by = c("Plot", "Year", "Species"))
+
+merged_late <- inner_join(c13_plot_year, gwt_late,
+                          by = c("Plot", "Year", "Species"))
+
+# -----------------------------
+# Convert to factors for models
+# -----------------------------
+merged_early$Plot <- as.factor(merged_early$Plot)
+merged_early$Year <- as.factor(merged_early$Year)
+merged_early$Species <- as.factor(merged_early$Species)
+
+merged_mid$Plot <- as.factor(merged_mid$Plot)
+merged_mid$Year <- as.factor(merged_mid$Year)
+merged_mid$Species <- as.factor(merged_mid$Species)
+
+merged_late$Plot <- as.factor(merged_late$Plot)
+merged_late$Year <- as.factor(merged_late$Year)
+merged_late$Species <- as.factor(merged_late$Species)
+
+# -----------------------------
+# MODELS
+# -----------------------------
+model_early <- lmer(
+  mean_d13C ~ Species * mean_GWT + (1 | Plot) + (1 | Year),
+  data = merged_early
+)
+
+anova(model_early)
+summary(model_early)
+
+model_mid <- lmer(
+  mean_d13C ~ Species * mean_GWT + (1 | Plot) + (1 | Year),
+  data = merged_mid
+)
+
+anova(model_mid)
+summary(model_mid)
+
+model_late <- lmer(
+  mean_d13C ~ Species * mean_GWT + (1 | Plot) + (1 | Year),
+  data = merged_late
+)
+
+anova(model_late)
+summary(model_late)
+##################################################### GWT effect on EC
+model_ec <- lmer(
+  GWT ~ EC + (1 | Plot) + (1 | Year),
+  data = dataI
+)
+
+anova(model_ec)
+summary(model_ec)
+
+############# 
+library(lme4)
+library(lmerTest)
+library(dplyr)
+
+# Prepare data
+gwt_ec <- dataI %>%
+  filter(!is.na(GWT), !is.na(EC)) %>%
+  mutate(
+    Plot = as.factor(Plot),
+    Year = as.factor(Year)
+  )
+
+# Model
+model_gwt_ec <- lmer(
+  EC ~ GWT + (1 | Plot) + (1 | Year),
+  data = gwt_ec
+)
+
+# Results
+summary(model_gwt_ec)
+anova(model_gwt_ec)
+############################################# effect of EC on C13
+ec_plot_year <- dataI %>%
+  group_by(Plot, Year, Species) %>%
+  summarise(
+    mean_EC = mean(EC, na.rm = TRUE),
+    .groups = "drop"
+  )
+ec_plot_year <- ec_plot_year %>%
+  mutate(
+    Plot = as.character(Plot),
+    Year = as.character(Year),
+    Species = as.character(Species)
+  )
+
+c13_plot_year <- c13_plot_year %>%
+  mutate(
+    Plot = as.character(Plot),
+    Year = as.character(Year),
+    Species = as.character(Species)
+  )
+merged_data <- inner_join(
+  c13_plot_year,
+  ec_plot_year,
+  by = c("Plot", "Year", "Species")
+)
+merged_data$Plot <- as.factor(merged_data$Plot)
+merged_data$Year <- as.factor(merged_data$Year)
+merged_data$Species <- as.factor(merged_data$Species)
+
+model_ec_c13 <- lmer(
+  mean_d13C ~ Species * mean_EC + (1 | Plot) + (1 | Year),
+  data = merged_data
+)
+
+anova(model_ec_c13)
+summary(model_ec_c13)
+#################################################Do species with similar access to groundwater differ in δ¹³C?
+gwt_class <- dataI %>%
+  filter(!is.na(GWT)) %>%
+  mutate(
+    GWT_class = cut(
+      GWT,
+      breaks = quantile(GWT, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE),
+      labels = c("Shallow", "Intermediate", "Deep"),
+      include.lowest = TRUE
+    )
+  )
+c13_plot_year <- C13data %>%
+  group_by(Plot, Year, Species) %>%
+  summarise(
+    mean_d13C = mean(X13C_mean, na.rm = TRUE),
+    .groups = "drop"
+  )
+gwt_plot_year <- gwt_class %>%
+  group_by(Plot, Year, Species, GWT_class) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  )
+gwt_plot_year <- gwt_plot_year %>%
+  mutate(across(c(Plot, Year, Species), as.character))
+
+c13_plot_year <- c13_plot_year %>%
+  mutate(across(c(Plot, Year, Species), as.character))
+gwt_plot_year <- gwt_plot_year %>%
+  mutate(across(c(Plot, Year, Species), as.character))
+
+c13_plot_year <- c13_plot_year %>%
+  mutate(across(c(Plot, Year, Species), as.character))
+
+library(dplyr)
+
+gwt_plot_year <- gwt_plot_year %>%
+  mutate(
+    Plot = as.character(Plot),
+    Year = as.character(Year),
+    Species = as.character(Species)
+  )
+
+c13_plot_year <- c13_plot_year %>%
+  mutate(
+    Plot = as.character(Plot),
+    Year = as.character(Year),
+    Species = as.character(Species)
+  )
+
+str(gwt_plot_year[, c("Plot", "Year", "Species")])
+str(c13_plot_year[, c("Plot", "Year", "Species")])
+
+merged_gwt_c13 <- inner_join(
+  gwt_plot_year,
+  c13_plot_year,
+  by = c("Plot", "Year", "Species")
+)
+anova_results <- merged_gwt_c13 %>%
+  group_by(GWT_class) %>%
+  do({
+    model <- aov(mean_d13C ~ Species, data = .)
+    data.frame(
+      F_value = summary(model)[[1]][["F value"]][1],
+      p_value = summary(model)[[1]][["Pr(>F)"]][1]
+    )
+  })
+
+anova_results
+anova_results <- anova_results %>%
+  mutate(
+    Significance = case_when(
+      p_value < 0.001 ~ "***",
+      p_value < 0.01  ~ "**",
+      p_value < 0.05  ~ "*",
+      TRUE            ~ "ns"
+    )
+  )
+
+anova_results
+class_ranges <- gwt_class %>%
+  group_by(GWT_class) %>%
+  summarise(
+    min_GWT = min(GWT, na.rm = TRUE),
+    max_GWT = max(GWT, na.rm = TRUE),
+    n = n(),
+    .groups = "drop"
+  )
+
+class_ranges
+
+pairwise_results <- merged_gwt_c13 %>%
+  group_by(GWT_class) %>%
+  do({
+    model <- aov(mean_d13C ~ Species, data = .)
+    as.data.frame(TukeyHSD(model)$Species)
+  })
+
+pairwise_results
+
+
+############################## visualise that
+
+library(ggplot2)
+
+ggplot(merged_gwt_c13, aes(x = GWT_class, y = mean_d13C, fill = Species)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  geom_jitter(aes(color = Species), width = 0.2, alpha = 0.3, size = 1) +
+  labs(
+    x = "Groundwater table depth class",
+    y = expression(delta^{13}*C~("\u2030")),
+    fill = "Species",
+    color = "Species"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "right",
+    text = element_text(size = 12)
+  )
+##############
+library(ggplot2)
+library(dplyr)
+
+# Recode species names
+merged_gwt_c13$Species <- recode(merged_gwt_c13$Species,
+                                 "4" = "Elaeagnus angustifolia",
+                                 "8" = "Populus euphratica",
+                                 "13" = "Ulmus pumila"
+)
+
+# Set species order (for consistent legend)
+merged_gwt_c13$Species <- factor(
+  merged_gwt_c13$Species,
+  levels = c(
+    "Elaeagnus angustifolia",
+    "Populus euphratica",
+    "Ulmus pumila"
+  )
+)
+
+# Plot
+ggplot(merged_gwt_c13, aes(x = GWT_class, y = mean_d13C, fill = Species)) +
+  geom_boxplot(alpha = 1) +
+  geom_jitter(aes(color = Species), width = 0.2, alpha = 0.3, size = 1) +
+  
+  scale_fill_manual(values = c(
+    "Elaeagnus angustifolia" = "#F8766D",
+    "Populus euphratica"     = "#00BA38",
+    "Ulmus pumila"           = "#619CFF"
+  )) +
+  
+  scale_color_manual(values = c(
+    "Elaeagnus angustifolia" = "#F8766D",
+    "Populus euphratica"     = "#00BA38",
+    "Ulmus pumila"           = "#619CFF"
+  )) +
+  
+  labs(
+    x = "Groundwater table depth class",
+    y = expression(delta^{13}*C~("\u2030")),
+    fill = "Species",
+    color = "Species"
+  ) +
+  
+  theme_minimal() +
+  theme(
+    legend.position = "right",
+    text = element_text(size = 12)
+  )
+
+#########################
+ggplot(merged_gwt_c13, aes(x = Species, y = mean_d13C, fill = Species)) +
+  geom_boxplot() +
+  facet_wrap(~ GWT_class) +
+  scale_fill_manual(values = c(
+    "Elaeagnus angustifolia" = "#F8766D",
+    "Populus euphratica"     = "#00BA38",
+    "Ulmus pumila"           = "#619CFF"
+  )) +
+  theme_classic()
+############################ EC trend analysis 
+library(mgcv)
+library(dplyr)
+
+data_ec <- dataI %>%
+  filter(Month %in% c(4, 5, 6, 7, 8, 9), !is.na(EC))
+
+gam_ec <- gam(
+  EC ~ s(Year, k = 8) + s(Plot, bs = "re"),
+  data = data_ec,
+  method = "REML"
+)
+
+summary(gam_ec)
+gam.check(gam_ec)
+################ with species 
+library(mgcv)
+library(dplyr)
+
+data_ec <- dataI %>%
+  filter(Month %in% c(4, 5, 6, 7, 8, 9), !is.na(EC)) %>%
+  mutate(
+    Species = as.factor(Species),
+    Plot = as.factor(Plot)
+  )
+
+gam_ec_species <- gam(
+  EC ~ Species + s(Year, k = 8) + s(Plot, bs = "re"),
+  data = data_ec,
+  method = "REML"
+)
+
+summary(gam_ec_species)
+gam.check(gam_ec_species)
+########################################### EC seasonal trend 
+library(dplyr)
+library(ggplot2)
+
+# Create seasonal EC dataset
+ec_seasonal <- dataI %>%
+  filter(Month %in% c(4,5,6,7,8,9), !is.na(EC)) %>%
+  mutate(
+    Season = case_when(
+      Month %in% c(4,5) ~ "Early",
+      Month %in% c(6,7,8) ~ "Mid",
+      Month %in% c(9) ~ "Late"
+    )
+  ) %>%
+  group_by(Year, Season) %>%
+  summarise(
+    mean_EC = mean(EC, na.rm = TRUE),
+    se_EC = sd(EC, na.rm = TRUE)/sqrt(n()),
+    .groups = "drop"
+  )
+
+# Order seasons
+ec_seasonal$Season <- factor(ec_seasonal$Season,
+                             levels = c("Early", "Mid", "Late"))
+
+# Plot
+ggplot(ec_seasonal, aes(x = Year, y = mean_EC, color = Season, fill = Season)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  geom_ribbon(aes(ymin = mean_EC - se_EC, ymax = mean_EC + se_EC),
+              alpha = 0.2, color = NA) +
+  
+  scale_color_manual(values = c(
+    "Early" = "#F8766D",
+    "Mid"   = "#00BA38",
+    "Late"  = "#619CFF"
+  )) +
+  
+  scale_fill_manual(values = c(
+    "Early" = "#F8766D",
+    "Mid"   = "#00BA38",
+    "Late"  = "#619CFF"
+  )) +
+  
+  labs(
+    x = "Year",
+    y = "Mean EC",
+    color = "Season",
+    fill = "Season"
+  ) +
+  
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    text = element_text(size = 12)
+  )
+######################## plotting the effect of GWT on EC
+library(dplyr)
+library(ggplot2)
+
+# Prepare August data
+ec_aug <- dataI %>%
+  filter(Month == 8, !is.na(EC)) %>%
+  group_by(Year) %>%
+  summarise(
+    mean_EC = mean(EC, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Scale Year
+ec_aug$Year_scaled <- scale(ec_aug$Year)
+
+# Linear model
+lm_ec_aug <- lm(mean_EC ~ Year_scaled, data = ec_aug)
+summary(lm_ec_aug)
+
+# Plot (use original Year for x-axis)
+ggplot(ec_aug, aes(x = Year, y = mean_EC)) +
+  geom_point(size = 2) +
+  geom_smooth(method = "lm", se = TRUE, color = "blue",
+              formula = y ~ x) +
+  theme_classic() +
+  labs(
+    x = "Year",
+    y = "Mean EC (August)",
+    title = "Linear trend of electrical conductivity (EC) in August"
+  )
+############################### graph of EC and GWT 
+library(dplyr)
+library(ggplot2)
+
+# 1. Annual means ± SE using all available measured data
+annual_data <- dataI %>%
+  group_by(Year) %>%
+  summarise(
+    GWT_mean = mean(GWT, na.rm = TRUE),
+    GWT_se   = sd(GWT, na.rm = TRUE) / sqrt(sum(!is.na(GWT))),
+    EC_mean  = mean(EC, na.rm = TRUE),
+    EC_se    = sd(EC, na.rm = TRUE) / sqrt(sum(!is.na(EC))),
+    n_GWT    = sum(!is.na(GWT)),
+    n_EC     = sum(!is.na(EC)),
+    .groups = "drop"
+  )
+
+# 2. Scaling parameters
+max_gwt <- max(annual_data$GWT_mean + annual_data$GWT_se, na.rm = TRUE)
+max_ec  <- max(annual_data$EC_mean + annual_data$EC_se, na.rm = TRUE)
+
+scale_factor <- max_gwt / max_ec
+
+# 3. Create transformed EC values
+annual_data <- annual_data %>%
+  mutate(
+    EC_scaled = max_gwt - (EC_mean * scale_factor),
+    EC_scaled_lower = max_gwt - ((EC_mean - EC_se) * scale_factor),
+    EC_scaled_upper = max_gwt - ((EC_mean + EC_se) * scale_factor)
+  )
+
+# 4. Plot
+ggplot(annual_data, aes(x = Year)) +
+  
+  # Missing data period
+  annotate(
+    "rect",
+    xmin = 2018, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    alpha = 0.15,
+    fill = "grey70"
+  ) +
+  annotate(
+    "text",
+    x = 2019.5,
+    y = max_gwt * 0.95,
+    label = "",
+    size = 3.5
+  ) +
+  
+  # GWT: reversed axis
+  geom_line(aes(y = GWT_mean, color = "GWT"), linewidth = 0.8) +
+  geom_point(aes(y = GWT_mean, color = "GWT"), size = 2) +
+  geom_errorbar(
+    aes(
+      ymin = GWT_mean - GWT_se,
+      ymax = GWT_mean + GWT_se,
+      color = "GWT"
+    ),
+    width = 0.15,
+    linewidth = 0.5
+  ) +
+  
+  # EC: transformed so EC axis remains normal
+  geom_line(aes(y = EC_scaled, color = "EC"), linewidth = 0.8) +
+  geom_point(aes(y = EC_scaled, color = "EC"), size = 2) +
+  geom_errorbar(
+    aes(
+      ymin = EC_scaled_upper,
+      ymax = EC_scaled_lower,
+      color = "EC"
+    ),
+    width = 0.15,
+    linewidth = 0.5
+  ) +
+  
+  scale_y_reverse(
+    name = "Groundwater table depth, GWT (cm)",
+    sec.axis = sec_axis(
+      ~ (max_gwt - .) / scale_factor,
+      name = expression("Electrical conductivity, EC (dS m"^-1*")")
+    )
+  ) +
+  
+  scale_color_manual(
+    name = "",
+    values = c("GWT" = "blue", "EC" = "red")
+  ) +
+  
+  scale_x_continuous(
+    breaks = sort(unique(annual_data$Year))
+  ) +
+  
+  labs(
+    title = "Annual mean GWT (reversed axis) and EC with standard errors; grey area indicates missing measurements (2018–2021)",
+    x = "Year"
+  ) +
+  
+  theme_bw() +
+  theme(
+    plot.title = element_text(size = 11, face = "bold"),
+    legend.position = "top",
+    panel.grid.minor = element_blank(),
+    axis.title.y.left = element_text(color = "blue"),
+    axis.title.y.right = element_text(color = "red")
+  )
+############################### mixed model for EC classes and C13
+# Packages
+library(dplyr)
+library(lme4)
+library(lmerTest)
+
+# 1. Merge EC/GWT dataset with C13 dataset
+merged_data <- merge(
+  dataI,      # contains EC, GWT, Plot, Year, Species
+  C13data,    # contains X13C_mean, Plot, Year, Species
+  by = c("Plot", "Year", "Species")
+)
+
+# 2. Make sure variables are in the correct format
+merged_data$Plot <- as.factor(merged_data$Plot)
+merged_data$Year <- as.factor(merged_data$Year)
+merged_data$Species <- as.factor(merged_data$Species)
+
+# 3. Create FAO EC classes
+merged_data <- merged_data %>%
+  mutate(
+    EC_class = cut(
+      EC,
+      breaks = c(-Inf, 0.7, 2, 10, 25),
+      labels = c(
+        "Non-saline",
+        "Slightly saline",
+        "Moderately saline",
+        "Highly saline"
+      ),
+      right = TRUE
+    ),
+    EC_class = factor(
+      EC_class,
+      levels = c(
+        "Non-saline",
+        "Slightly saline",
+        "Moderately saline",
+        "Highly saline"
+      )
+    )
+  )
+
+# 4. Check sample size per Species × EC class
+table(merged_data$Species, merged_data$EC_class, useNA = "ifany")
+
+# Optional clean summary table
+EC_species_n <- merged_data %>%
+  filter(!is.na(EC_class), !is.na(X13C_mean)) %>%
+  group_by(Species, EC_class) %>%
+  summarise(
+    n = n(),
+    mean_EC = mean(EC, na.rm = TRUE),
+    mean_d13C = mean(X13C_mean, na.rm = TRUE),
+    sd_d13C = sd(X13C_mean, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+print(EC_species_n)
+
+# 5. Mixed-effects model: Species + EC class + interaction
+model_species_EC <- lmer(
+  X13C_mean ~ Species * EC_class + (1 | Plot) + (1 | Year),
+  data = merged_data,
+  REML = TRUE
+)
+
+# 6. Model outputs
+summary(model_species_EC)
+
+anova(model_species_EC, type = 3)
+
+# 7. Random effects
+VarCorr(model_species_EC)
+
+# 8. Optional post-hoc tests
+# Install if needed:
+# install.packages("emmeans")
+
+levels(merged_data$Species)
+levels(merged_data$EC_class)
+######################################### pairwise comparison
+# 9. Post-hoc pairwise comparisons among species within each EC class
+library(emmeans)
+
+emm_species_EC <- emmeans(
+  model_species_EC,
+  ~ Species | EC_class
+)
+
+pairwise_species_EC <- pairs(
+  emm_species_EC,
+  adjust = "tukey"
+)
+
+pairwise_species_EC
+
+# Convert to dataframe for table/export
+pairwise_species_EC_df <- as.data.frame(pairwise_species_EC)
+
+print(pairwise_species_EC_df)
+
+# Optional export to Excel
+library(writexl)
+
+write_xlsx(
+  pairwise_species_EC_df,
+  "Pairwise_species_within_EC_classes.xlsx"
+)
+#################################EC heatmap
+library(dplyr)
+library(ggplot2)
+
+# 1. Prepare data
+EC_heatmap_data <- dataI %>%
+  filter(Month %in% 4:9) %>%
+  group_by(Year, Month) %>%
+  summarise(
+    EC_mean = mean(EC, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Month_name = factor(
+      Month,
+      levels = 4:9,
+      labels = c("Apr", "May", "Jun", "Jul", "Aug", "Sep")
+    ),
+    Year = factor(Year, levels = sort(unique(Year)))
+  )
+
+# 2. Plot
+ggplot(EC_heatmap_data, aes(x = Month_name, y = Year, fill = EC_mean)) +
+  
+  # Heatmap tiles (NO borders)
+  geom_tile() +
+  
+  # Red–pink gradient
+  scale_fill_gradientn(
+    colours = c("#fff5f0", "#fcbba1", "#fb6a4a", "#de2d26", "#7f0000"),
+    na.value = "white",
+    name = expression("EC (dS m"^-1*")")
+  ) +
+ 
+  labs(
+    x = "Month",
+    y = "Year",
+    title = "Monthly variation in groundwater electrical conductivity (EC)"
+  ) +
+  
+  theme_bw() +
+  theme(
+    panel.grid = element_blank(),        # remove grid lines
+    axis.text.x = element_text(size = 10),
+    axis.text.y = element_text(size = 9),
+    plot.title = element_text(size = 12, face = "bold"),
+    legend.title = element_text(size = 10)
+  )
+
+###################### simple regression of GWT X EC
+# Simple linear regression
+model_GWT_EC <- lm(EC ~ GWT, data = dataI)
+
+# Summary of the model
+summary(model_GWT_EC)
+
+# scatter plot
+library(ggplot2)
+
+ggplot(dataI, aes(x = GWT, y = EC)) +
+  geom_point(alpha = 0.4) +   # points
+  
+  geom_smooth(
+    method = "lm",
+    se = TRUE,
+    linewidth = 1
+  ) +
+  
+  labs(
+    x = "GWT (cm)",
+    y = expression("EC (dS m"^-1*")"),
+    title = "Relationship between groundwater depth and electrical conductivity"
+  ) +
+  
+  theme_bw() +
+  theme(
+    plot.title = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+###########################
+library(dplyr)
+library(ggplot2)
+
+# 1. Re-merge from original datasets
+merged_data <- merge(
+  dataI,      # contains EC, GWT, Plot, Year, Species
+  C13data,    # contains X13C_mean, Plot, Year, Species
+  by = c("Plot", "Year", "Species")
+)
+
+# 2. Check species values
+table(merged_data$Species, useNA = "ifany")
+
+# 3. Create safe species labels without overwriting Species
+merged_data <- merged_data %>%
+  mutate(
+    Species_label = case_when(
+      as.character(Species) == "4"  ~ "E. angustifolia",
+      as.character(Species) == "8"  ~ "P. euphratica",
+      as.character(Species) == "13" ~ "U. pumila",
+      TRUE ~ NA_character_
+    ),
+    Species_label = factor(
+      Species_label,
+      levels = c("E. angustifolia", "P. euphratica", "U. pumila")
+    )
+  )
+
+# 4. Create EC classes
+merged_data <- merged_data %>%
+  mutate(
+    EC_class = cut(
+      EC,
+      breaks = c(-Inf, 0.7, 2, 10, 25),
+      labels = c(
+        "Non-saline",
+        "Slightly saline",
+        "Moderately saline",
+        "Highly saline"
+      ),
+      right = TRUE
+    ),
+    EC_class = factor(
+      EC_class,
+      levels = c(
+        "Non-saline",
+        "Slightly saline",
+        "Moderately saline",
+        "Highly saline"
+      )
+    )
+  )
+merged_data <- merged_data %>%
+  filter(!is.na(EC_class))
+
+# 5. Check labels and EC classes
+table(merged_data$Species_label, useNA = "ifany")
+table(merged_data$EC_class, useNA = "ifany")
+
+
+# ============================
+# Plot 1: δ13C vs GWT by species
+# ============================
+
+ggplot(
+  merged_data,
+  aes(x = GWT, y = X13C_mean, color = Species_label)
+) +
+  geom_smooth(
+    method = "loess",
+    se = FALSE,
+    linewidth = 1.5,
+    na.rm = TRUE
+  ) +
+  labs(
+    x = "Mean groundwater table depth (cm)",
+    y = expression("Leaf " * delta^13 * "C (‰)"),
+    color = "Species"
+  ) +
+  theme_bw() +
+  theme(
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_text(size = 14),
+    legend.text = element_text(size = 13),
+    panel.grid.minor = element_blank()
+  )
+
+
+# ============================
+# Plot 2: δ13C by EC class and species
+# ============================
+
+ggplot(
+  merged_data,
+  aes(
+    x = EC_class,
+    y = X13C_mean,
+    color = Species_label,
+    group = Species_label
+  )
+) +
+  stat_summary(
+    fun = mean,
+    geom = "line",
+    linewidth = 1.4,
+    na.rm = TRUE
+  ) +
+  stat_summary(
+    fun = mean,
+    geom = "point",
+    size = 3,
+    na.rm = TRUE
+  ) +
+  stat_summary(
+    fun.data = mean_se,
+    geom = "errorbar",
+    width = 0.15,
+    linewidth = 0.7,
+    na.rm = TRUE
+  ) +
+  labs(
+    x = "EC class",
+    y = expression("Leaf " * delta^13 * "C (‰)"),
+    color = "Species"
+  ) +
+  theme_bw() +
+  theme(
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 14),
+    axis.text.x = element_text(angle = 20, hjust = 1),
+    legend.position = "top",
+    legend.title = element_text(size = 14),
+    legend.text = element_text(size = 13),
+    panel.grid.minor = element_blank()
+  )
+
+######### LOESS GWT X C13
+ggplot(merged_data, aes(x = EC, y = X13C_mean, color = Species_label)) +
+  geom_smooth(method = "loess", se = FALSE, linewidth = 1.5) +
+  theme_bw()
+
+############
+library(dplyr)
+library(ggplot2)
+
+# 1. Create abbreviated species labels
+merged_data <- merged_data %>%
+  mutate(
+    Species_label = case_when(
+      as.character(Species) == "4"  ~ "E. angustifolia",
+      as.character(Species) == "8"  ~ "P. euphratica",
+      as.character(Species) == "13" ~ "U. pumila"
+    ),
+    Species_label = factor(
+      Species_label,
+      levels = c("E. angustifolia", "P. euphratica", "U. pumila")
+    )
+  )
+
+# 2. Create GWT classes
+merged_data <- merged_data %>%
+  mutate(
+    GWT_class = cut(
+      GWT,
+      breaks = c(54.2, 126, 169, 290),
+      labels = c("Shallow", "Intermediate", "Deep"),
+      include.lowest = TRUE
+    ),
+    GWT_class = factor(
+      GWT_class,
+      levels = c("Shallow", "Intermediate", "Deep")
+    )
+  )
+
+# 3. Filter clean data
+plot_data <- merged_data %>%
+  filter(!is.na(GWT_class), !is.na(X13C_mean), !is.na(Species_label))
+
+# 4. Plot
+ggplot(
+  plot_data,
+  aes(
+    x = GWT_class,
+    y = X13C_mean,
+    color = Species_label,
+    group = Species_label
+  )
+) +
+  stat_summary(fun = mean, geom = "line", linewidth = 1.4) +
+  stat_summary(fun = mean, geom = "point", size = 3) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.15, linewidth = 0.7) +
+  labs(
+    x = "Groundwater depth class",
+    y = expression("Leaf " * delta^13 * "C (‰)"),
+    color = "Species"
+  ) +
+  theme_bw() +
+  theme(
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 14),
+    axis.text.x = element_text(angle = 20, hjust = 1),
+    legend.position = "top",
+    legend.title = element_text(size = 14),
+    legend.text = element_text(size = 13),
+    panel.grid.minor = element_blank()
+  )
+########################
+library(dplyr)
+library(ggplot2)
+library(mgcv)
+
+# Create abbreviated species labels
+merged_data <- merged_data %>%
+  mutate(
+    Species_label = case_when(
+      as.character(Species) == "4"  ~ "E. angustifolia",
+      as.character(Species) == "8"  ~ "P. euphratica",
+      as.character(Species) == "13" ~ "U. pumila"
+    )
+  )
+
+# Plot smooth GAM curves
+ggplot(
+  merged_data,
+  aes(x = GWT, y = X13C_mean, color = Species_label)
+) +
+  geom_smooth(
+    method = "gam",
+    formula = y ~ s(x, k = 4),   # 🔥 smooth but controlled curve
+    se = FALSE,
+    linewidth = 1.5
+  ) +
+  labs(
+    x = "Mean groundwater table depth (cm)",
+    y = expression("Leaf " * delta^13 * "C (‰)"),
+    color = "Species"
+  ) +
+  theme_bw() +
+  theme(
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_text(size = 14),
+    legend.text = element_text(size = 13),
+    panel.grid.minor = element_blank()
+  )
+
+################# LOESS C13 EC
+library(dplyr)
+library(ggplot2)
+
+# Create abbreviated species labels
+merged_data <- merged_data %>%
+  mutate(
+    Species_label = case_when(
+      as.character(Species) == "4"  ~ "E. angustifolia",
+      as.character(Species) == "8"  ~ "P. euphratica",
+      as.character(Species) == "13" ~ "U. pumila"
+    ),
+    Species_label = factor(
+      Species_label,
+      levels = c("E. angustifolia", "P. euphratica", "U. pumila")
+    )
+  )
+
+# LOESS curves
+ggplot(
+  merged_data,
+  aes(x = GWT, y = X13C_mean, color = Species_label)
+) +
+  geom_smooth(
+    method = "loess",
+    se = FALSE,
+    linewidth = 1.5,
+    span = 0.75,
+    na.rm = TRUE
+  ) +
+  labs(
+    x = "Mean GWT (cm)",
+    y = expression("Leaf " * delta^13 * "C (‰)"),
+    color = "Species"
+  ) +
+  theme_bw() +
+  theme(
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_text(size = 14),
+    legend.text = element_text(size = 13),
+    panel.grid.minor = element_blank()
+  )
+########## LESS EC X C13
+library(dplyr)
+library(ggplot2)
+
+# Create abbreviated species labels
+merged_data <- merged_data %>%
+  mutate(
+    Species_label = case_when(
+      as.character(Species) == "4"  ~ "E. angustifolia",
+      as.character(Species) == "8"  ~ "P. euphratica",
+      as.character(Species) == "13" ~ "U. pumila"
+    ),
+    Species_label = factor(
+      Species_label,
+      levels = c("E. angustifolia", "P. euphratica", "U. pumila")
+    )
+  )
+
+# LOESS plot for EC
+ggplot(
+  merged_data,
+  aes(x = EC, y = X13C_mean, color = Species_label)
+) +
+  geom_smooth(
+    method = "loess",
+    se = FALSE,
+    linewidth = 1.5,
+    span = 0.75,
+    na.rm = TRUE
+  ) +
+  labs(
+    x = expression("EC (dS m"^-1*")"),
+    y = expression("Leaf " * delta^13 * "C (‰)"),
+    color = "Species"
+  ) +
+  
+  # Italic species names (recommended)
+  scale_color_discrete(labels = c(
+    expression(italic("E. angustifolia")),
+    expression(italic("P. euphratica")),
+    expression(italic("U. pumila"))
+  )) +
+  
+  theme_bw() +
+  theme(
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_text(size = 14),
+    legend.text = element_text(size = 13),
+    panel.grid.minor = element_blank()
+  )
+
+##################### mixed model EC X GWT and C13
+# Packages
+library(dplyr)
+library(lme4)
+library(lmerTest)
+
+# 1. Merge datasets
+merged_data <- merge(
+  dataI,      # contains GWT, EC, Plot, Year, Species
+  C13data,    # contains X13C_mean, Plot, Year, Species
+  by = c("Plot", "Year", "Species")
+)
+
+# 2. Prepare data
+model_data <- merged_data %>%
+  filter(!is.na(GWT), !is.na(EC), !is.na(X13C_mean)) %>%
+  mutate(
+    Plot = as.factor(Plot),
+    Year = as.factor(Year)
+  )
+
+# 3. Fit mixed-effects model
+model_GWT_EC <- lmer(
+  X13C_mean ~ GWT * EC + (1 | Plot) + (1 | Year),
+  data = model_data,
+  REML = TRUE
+)
+
+# 4. Fixed effects table
+fixed_effects <- as.data.frame(summary(model_GWT_EC)$coefficients) %>%
+  mutate(
+    Effect = rownames(.),
+    Significance = case_when(
+      `Pr(>|t|)` < 0.001 ~ "***",
+      `Pr(>|t|)` < 0.01  ~ "**",
+      `Pr(>|t|)` < 0.05  ~ "*",
+      TRUE ~ "ns"
+    )
+  ) %>%
+  select(
+    Effect,
+    Estimate,
+    SE = `Std. Error`,
+    df,
+    `t value`,
+    `p value` = `Pr(>|t|)`,
+    Significance
+  )
+
+fixed_effects
+
+# 5. Type III ANOVA table
+anova_table <- as.data.frame(anova(model_GWT_EC, type = 3)) %>%
+  mutate(
+    Effect = rownames(.),
+    Significance = case_when(
+      `Pr(>F)` < 0.001 ~ "***",
+      `Pr(>F)` < 0.01  ~ "**",
+      `Pr(>F)` < 0.05  ~ "*",
+      TRUE ~ "ns"
+    )
+  ) %>%
+  select(
+    Effect,
+    SumSq = `Sum Sq`,
+    MeanSq = `Mean Sq`,
+    NumDF,
+    DenDF,
+    `F value`,
+    `p value` = `Pr(>F)`,
+    Significance
+  )
+
+anova_table
+
+# 6. Random effects table
+random_effects <- as.data.frame(VarCorr(model_GWT_EC)) %>%
+  select(
+    Effect = grp,
+    Variance = vcov,
+    SD = sdcor
+  )
+
+random_effects
+
+# 7. Model information
+model_info <- data.frame(
+  Observations = nobs(model_GWT_EC),
+  Plot_groups = nlevels(model_data$Plot),
+  Year_groups = nlevels(model_data$Year),
+  REML_criterion = deviance(model_GWT_EC)
+)
+
+model_info
+################# GAM curve EC
+library(mgcv)
+
+# Make sure Year is numeric
+dataI$Year <- as.numeric(as.character(dataI$Year))
+
+# Remove missing values
+EC_gam_data <- dataI[!is.na(dataI$EC) & !is.na(dataI$Year), ]
+
+# Fit GAM for EC over time
+gam_EC <- gam(
+  EC ~ s(Year, k = 10),
+  data = EC_gam_data,
+  method = "REML"
+)
+
+# Check model
+summary(gam_EC)
+
+# Plot smooth curve
+plot(
+  gam_EC,
+  shade = TRUE,
+  shade.col = "grey80",
+  col = "black",
+  lwd = 2,
+  xlab = "Year",
+  ylab = "Partial effect",
+  main = "s(Year)"
+)
+##
+library(mgcv)
+library(ggplot2)
+library(dplyr)
+
+# Prepare data
+dataI$Year <- as.numeric(as.character(dataI$Year))
+EC_gam_data <- dataI %>%
+  filter(!is.na(EC), !is.na(Year))
+
+# Fit GAM
+gam_EC <- gam(
+  EC ~ s(Year, k = 10),
+  data = EC_gam_data,
+  method = "REML"
+)
+
+# Create prediction grid
+new_data <- data.frame(
+  Year = seq(min(EC_gam_data$Year), max(EC_gam_data$Year), length.out = 200)
+)
+
+pred <- predict(gam_EC, newdata = new_data, se.fit = TRUE)
+
+plot_data <- data.frame(
+  Year = new_data$Year,
+  fit = pred$fit,
+  upper = pred$fit + 2 * pred$se.fit,
+  lower = pred$fit - 2 * pred$se.fit
+)
+
+# Plot (same style as your GWT figure)
+ggplot(plot_data, aes(x = Year, y = fit)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), fill = "grey70", alpha = 0.6) +
+  geom_line(color = "black", linewidth = 1.2) +
+  labs(
+    title = "s(Year)",
+    x = "Year",
+    y = "Partial effect"
+  ) +
+  theme_bw() +
+  theme(
+    plot.title = element_text(size = 16, face = "bold"),
+    axis.title = element_text(size = 14),
+    axis.text = element_text(size = 12),
+    panel.grid.minor = element_blank()
+  )
+####################### C13 over time
+library(dplyr)
+library(ggplot2)
+
+# 1. Create abbreviated species labels
+C13_plot_data <- C13data %>%
+  mutate(
+    Species_label = case_when(
+      as.character(Species) == "4"  ~ "E. angustifolia",
+      as.character(Species) == "8"  ~ "P. euphratica",
+      as.character(Species) == "13" ~ "U. pumila"
+    ),
+    Species_label = factor(
+      Species_label,
+      levels = c("E. angustifolia", "P. euphratica", "U. pumila")
+    )
+  )
+
+# 2. Summarise annual mean ± SE
+C13_annual <- C13_plot_data %>%
+  group_by(Year, Species_label) %>%
+  summarise(
+    mean_C13 = mean(X13C_mean, na.rm = TRUE),
+    se_C13 = sd(X13C_mean, na.rm = TRUE) / sqrt(sum(!is.na(X13C_mean))),
+    .groups = "drop"
+  ) %>%
+  filter(!is.na(Species_label))
+
+# 3. Plot
+ggplot(C13_annual, aes(x = Year, y = mean_C13, color = Species_label, group = Species_label)) +
+  
+  # Measurement gap
+  annotate(
+    "rect",
+    xmin = 2016, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    fill = "grey80",
+    alpha = 0.35
+  ) +
+  annotate(
+    "text",
+    x = 2018.5,
+    y = -27.2,
+    label = "",
+    size = 5   # 🔥 increased font
+  ) +
+  
+  # Lines, points, SE
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 3) +
+  geom_errorbar(
+    aes(ymin = mean_C13 - se_C13,
+        ymax = mean_C13 + se_C13),
+    width = 0.15,
+    linewidth = 0.7
+  ) +
+  
+  labs(
+    x = "Year",
+    y = expression(delta^13*C~"(‰)"),
+    color = "Species"
+  ) +
+  
+  scale_color_manual(
+    values = c(
+      "E. angustifolia" = "#D55E00",
+      "P. euphratica" = "#009E73",
+      "U. pumila" = "#0072B2"
+    ),
+    labels = c(
+      expression(italic("E. angustifolia")),
+      expression(italic("P. euphratica")),
+      expression(italic("U. pumila"))
+    )
+  ) +
+  
+  scale_x_continuous(
+    breaks = sort(unique(C13_annual$Year))
+  ) +
+  
+  theme_bw() +
+  theme(
+    legend.position = "top",
+    legend.title = element_text(size = 14),
+    legend.text = element_text(size = 13),
+    
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 14),
+    
+    # 🔥 oblique years
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    
+    panel.grid.minor = element_blank()
+  )
+############## LOESS C13
+library(dplyr)
+library(ggplot2)
+
+# 1. Create abbreviated species labels
+C13_plot_data <- C13data %>%
+  mutate(
+    Species_label = case_when(
+      as.character(Species) == "4"  ~ "E. angustifolia",
+      as.character(Species) == "8"  ~ "P. euphratica",
+      as.character(Species) == "13" ~ "U. pumila"
+    ),
+    Species_label = factor(
+      Species_label,
+      levels = c("E. angustifolia", "P. euphratica", "U. pumila")
+    )
+  ) %>%
+  filter(!is.na(Species_label), !is.na(X13C_mean), !is.na(Year))
+
+# 2. Plot
+ggplot(C13_plot_data, aes(x = Year, y = X13C_mean, color = Species_label)) +
+  
+  # Grey gap (no measurements)
+  annotate(
+    "rect",
+    xmin = 2016, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    fill = "grey80",
+    alpha = 0.4
+  ) +
+  
+  # Raw data points
+  geom_point(alpha = 0.6, size = 2) +
+  
+  # LOESS curves
+  geom_smooth(
+    method = "loess",
+    se = TRUE,
+    linewidth = 1.2,
+    span = 0.75
+  ) +
+  
+  labs(
+    x = "Year",
+    y = expression(delta^13*C~"(‰)"),
+    color = "Species"
+  ) +
+  
+  # Colors + italic labels
+  scale_color_manual(
+    values = c(
+      "E. angustifolia" = "#D55E00",
+      "P. euphratica" = "#009E73",
+      "U. pumila" = "#0072B2"
+    ),
+    labels = c(
+      expression(italic("E. angustifolia")),
+      expression(italic("P. euphratica")),
+      expression(italic("U. pumila"))
+    )
+  ) +
+  
+  theme_bw() +
+  theme(
+    legend.position = "top",
+    legend.title = element_text(size = 12),
+    legend.text = element_text(size = 11),
+    axis.title = element_text(size = 14),
+    axis.text = element_text(size = 12),
+    panel.grid.minor = element_blank()
+  )
+############################################################## allgraphs
+############################################################
+# UNIFIED GRAPH CODE FOR THESIS FIGURES
+############################################################
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(mgcv)
+
+############################################################
+# 0. GENERAL SETTINGS
+############################################################
+
+# Unified thesis theme: bigger, black, clear
+theme_thesis <- theme_bw(base_size = 18) +
+  theme(
+    text = element_text(color = "black"),
+    plot.title = element_text(size = 18, face = "bold", color = "black"),
+    axis.title = element_text(size = 18, color = "black"),
+    axis.text = element_text(size = 16, color = "black"),
+    legend.title = element_text(size = 16, color = "black"),
+    legend.text = element_text(size = 15, color = "black"),
+    strip.text = element_text(size = 16, face = "bold", color = "black"),
+    panel.grid.minor = element_blank()
+  )
+
+species_colors <- c(
+  "E. angustifolia" = "#D55E00",
+  "P. euphratica"  = "#009E73",
+  "U. pumila"      = "#0072B2"
+)
+
+species_labels <- c(
+  expression(italic("E. angustifolia")),
+  expression(italic("P. euphratica")),
+  expression(italic("U. pumila"))
+)
+
+############################################################
+# 1. PREPARE SPECIES LABELS
+############################################################
+
+C13_plot_data <- C13data %>%
+  mutate(
+    Species_label = case_when(
+      as.character(Species) == "4"  ~ "E. angustifolia",
+      as.character(Species) == "8"  ~ "P. euphratica",
+      as.character(Species) == "13" ~ "U. pumila",
+      TRUE ~ NA_character_
+    ),
+    Species_label = factor(
+      Species_label,
+      levels = c("E. angustifolia", "P. euphratica", "U. pumila")
+    )
+  )
+
+merged_data <- merge(
+  dataI,
+  C13data,
+  by = c("Plot", "Year", "Species")
+) %>%
+  mutate(
+    Species_label = case_when(
+      as.character(Species) == "4"  ~ "E. angustifolia",
+      as.character(Species) == "8"  ~ "P. euphratica",
+      as.character(Species) == "13" ~ "U. pumila",
+      TRUE ~ NA_character_
+    ),
+    Species_label = factor(
+      Species_label,
+      levels = c("E. angustifolia", "P. euphratica", "U. pumila")
+    )
+  )
+
+############################################################
+# 2. ANNUAL δ13C MEAN ± SE BY SPECIES
+# Gap: 2016–2021
+############################################################
+
+C13_annual <- C13_plot_data %>%
+  group_by(Year, Species_label) %>%
+  summarise(
+    mean_C13 = mean(X13C_mean, na.rm = TRUE),
+    se_C13 = sd(X13C_mean, na.rm = TRUE) / sqrt(sum(!is.na(X13C_mean))),
+    .groups = "drop"
+  ) %>%
+  filter(!is.na(Species_label))
+
+ggplot(C13_annual, aes(x = Year, y = mean_C13, color = Species_label, group = Species_label)) +
+  annotate(
+    "rect",
+    xmin = 2016, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    fill = "grey80",
+    alpha = 0.35
+  ) +
+  annotate(
+    "text",
+    x = 2018.5,
+    y = max(C13_annual$mean_C13, na.rm = TRUE),
+    label = "",
+    size = 5,
+    color = "black"
+  ) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3.2) +
+  geom_errorbar(
+    aes(ymin = mean_C13 - se_C13, ymax = mean_C13 + se_C13),
+    width = 0.15,
+    linewidth = 0.8
+  ) +
+  scale_color_manual(
+    values = species_colors,
+    labels = species_labels,
+    name = "Species"
+  ) +
+  scale_x_continuous(breaks = sort(unique(C13_annual$Year))) +
+  labs(
+    x = "Year",
+    y = expression(delta^13*C~"(‰)")
+  ) +
+  theme_thesis +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black",size = 19
+                          )
+  )
+
+
+############################################################
+# 3. δ13C LOESS OVER TIME BY SPECIES
+# Gap: 2016–2021
+############################################################
+
+C13_loess_data <- C13_plot_data %>%
+  filter(!is.na(Species_label), !is.na(X13C_mean), !is.na(Year))
+
+ggplot(C13_loess_data, aes(x = Year, y = X13C_mean, color = Species_label)) +
+  annotate(
+    "rect",
+    xmin = 2016, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    fill = "grey80",
+    alpha = 0.35
+  ) +
+  annotate(
+    "text",
+    x = 2018.5,
+    y = max(C13_loess_data$X13C_mean, na.rm = TRUE),
+    label = "No measurements\n2016–2021",
+    size = 5,
+    color = "black"
+  ) +
+  geom_point(alpha = 0.55, size = 2.3) +
+  geom_smooth(
+    method = "loess",
+    se = TRUE,
+    linewidth = 1.4,
+    span = 0.75
+  ) +
+  scale_color_manual(
+    values = species_colors,
+    labels = species_labels,
+    name = "Species"
+  ) +
+  labs(
+    x = "Year",
+    y = expression(delta^13*C~"(‰)")
+  ) +
+  theme_thesis +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black")
+  )
+
+
+############################################################
+# 4. GWT HEATMAP
+# Growing season: April–September
+############################################################
+
+gwt_monthly <- dataI %>%
+  filter(Month %in% c(4, 5, 6, 7, 8, 9)) %>%
+  group_by(Year, Month) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  complete(
+    Year,
+    Month = c(4, 5, 6, 7, 8, 9)
+  ) %>%
+  mutate(
+    Month = factor(
+      Month,
+      levels = c(4, 5, 6, 7, 8, 9),
+      labels = c("Apr", "May", "Jun", "Jul", "Aug", "Sep")
+    ),
+    Year = factor(Year, levels = sort(unique(Year)))
+  )
+
+ggplot(gwt_monthly, aes(x = Month, y = Year, fill = mean_GWT)) +
+  geom_tile() +
+  scale_fill_gradient(
+    low = "lightblue",
+    high = "darkblue",
+    na.value = "white",
+    name = "GWT (cm)"
+  ) +
+  labs(
+    x = "Month",
+    y = "Year",
+    title = "Monthly variation in groundwater table depth (GWT)"
+  ) +
+  theme_thesis +
+  theme(
+    panel.grid = element_blank()
+  )
+
+
+############################################################
+# 5. EC HEATMAP
+# Growing season: April–September
+############################################################
+
+EC_heatmap_data <- dataI %>%
+  filter(Month %in% c(4, 5, 6, 7, 8, 9)) %>%
+  group_by(Year, Month) %>%
+  summarise(
+    EC_mean = mean(EC, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  complete(
+    Year,
+    Month = c(4, 5, 6, 7, 8, 9)
+  ) %>%
+  mutate(
+    Month_name = factor(
+      Month,
+      levels = c(4, 5, 6, 7, 8, 9),
+      labels = c("Apr", "May", "Jun", "Jul", "Aug", "Sep")
+    ),
+    Year = factor(Year, levels = sort(unique(Year)))
+  )
+
+ggplot(EC_heatmap_data, aes(x = Month_name, y = Year, fill = EC_mean)) +
+  geom_tile() +
+  scale_fill_gradientn(
+    colours = c("#fff5f0", "#fcbba1", "#fb6a4a", "#de2d26", "#7f0000"),
+    na.value = "white",
+    name = expression("EC (dS m"^-1*")")
+  ) +
+  labs(
+    x = "Month",
+    y = "Year",
+    title = "Monthly variation in groundwater electrical conductivity (EC)"
+  ) +
+  theme_thesis +
+  theme(
+    panel.grid = element_blank()
+  )
+
+
+############################################################
+# 6. GAM LONG-TERM TREND OF GWT
+# Gap: 2018–2021
+############################################################
+
+annual_datagwt <- dataI %>%
+  filter(Month %in% c(4, 5, 6, 7, 8, 9)) %>%
+  group_by(Year, Plot, Species) %>%
+  summarise(
+    mean_gwt = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  filter(!is.na(mean_gwt), !is.na(Year), !is.na(Plot)) %>%
+  mutate(
+    Year = as.numeric(as.character(Year)),
+    Plot = as.factor(Plot)
+  )
+
+gam_gwt <- gam(
+  mean_gwt ~ s(Year, k = 8) + s(Plot, bs = "re"),
+  data = annual_datagwt,
+  method = "REML"
+)
+
+gwt_pred_data <- data.frame(
+  Year = seq(min(annual_datagwt$Year), max(annual_datagwt$Year), length.out = 200),
+  Plot = annual_datagwt$Plot[1]
+)
+
+gwt_pred <- predict(gam_gwt, newdata = gwt_pred_data, se.fit = TRUE, exclude = "s(Plot)")
+
+gwt_gam_plot <- data.frame(
+  Year = gwt_pred_data$Year,
+  fit = gwt_pred$fit,
+  upper = gwt_pred$fit + 2 * gwt_pred$se.fit,
+  lower = gwt_pred$fit - 2 * gwt_pred$se.fit
+)
+
+ggplot(gwt_gam_plot, aes(x = Year, y = fit)) +
+  annotate(
+    "rect",
+    xmin = 2018, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    fill = "grey80",
+    alpha = 0.35
+  ) +
+  annotate(
+    "text",
+    x = 2019.5,
+    y = max(gwt_gam_plot$fit, na.rm = TRUE),
+    label = "",
+    size = 5,
+    color = "black"
+  ) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), fill = "grey70", alpha = 0.6) +
+  geom_line(color = "black", linewidth = 1.3) +
+  labs(
+    title = "s(Year)",
+    x = "Year",
+    y = "Partial effect on GWT (cm)"
+  ) +
+  theme_thesis +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black")
+  )
+
+
+############################################################
+# 7. GAM LONG-TERM TREND OF EC
+# Gap: 2018–2021
+############################################################
+
+EC_gam_data <- dataI %>%
+  filter(!is.na(EC), !is.na(Year)) %>%
+  mutate(
+    Year = as.numeric(as.character(Year))
+  )
+
+gam_EC <- gam(
+  EC ~ s(Year, k = 10),
+  data = EC_gam_data,
+  method = "REML"
+)
+
+EC_pred_data <- data.frame(
+  Year = seq(min(EC_gam_data$Year), max(EC_gam_data$Year), length.out = 200)
+)
+
+EC_pred <- predict(gam_EC, newdata = EC_pred_data, se.fit = TRUE)
+
+EC_gam_plot <- data.frame(
+  Year = EC_pred_data$Year,
+  fit = EC_pred$fit,
+  upper = EC_pred$fit + 2 * EC_pred$se.fit,
+  lower = EC_pred$fit - 2 * EC_pred$se.fit
+)
+
+ggplot(EC_gam_plot, aes(x = Year, y = fit)) +
+  annotate(
+    "rect",
+    xmin = 2018, xmax = 2022,
+    ymin = -Inf, ymax = Inf,
+    fill = "grey80",
+    alpha = 0.35
+  ) +
+  annotate(
+    "text",
+    x = 2019.5,
+    y = max(EC_gam_plot$fit, na.rm = TRUE),
+    label = "",
+    size = 5,
+    color = "black"
+  ) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), fill = "grey70", alpha = 0.6) +
+  geom_line(color = "black", linewidth = 1.3) +
+  labs(
+    title = "s(Year)",
+    x = "Year",
+    y = expression("Partial effect on EC (dS m"^-1*")")
+  ) +
+  theme_thesis +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black")
+  )
+
+
+############################################################
+# 8. SEPTEMBER GWT LINEAR TREND
+# Reversed GWT axis
+############################################################
+
+gwt_sep <- dataI %>%
+  filter(Month == 9) %>%
+  group_by(Year) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+ggplot(gwt_sep, aes(x = Year, y = mean_GWT)) +
+  geom_point(size = 3, color = "black") +
+  geom_smooth(method = "lm", se = TRUE, color = "blue", linewidth = 1.2) +
+  scale_y_reverse() +
+  scale_x_continuous(breaks = sort(unique(gwt_sep$Year))) +
+  labs(
+    title = "Linear trend in September groundwater table depth (GWT)",
+    x = "Year",
+    y = "GWT (cm)"
+  ) +
+  theme_thesis +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black")
+  )
+
+
+############################################################
+# 9. SEASONAL TREND OF GWT
+# Gap: 2018–2021
+############################################################
+
+data_season <- dataI %>%
+  filter(Month %in% c(4, 5, 6, 7, 8, 9)) %>%
+  mutate(
+    Season = case_when(
+      Month %in% c(4, 5) ~ "Early",
+      Month %in% c(6, 7, 8) ~ "Mid",
+      Month == 9 ~ "Late"
+    ),
+    Season = factor(Season, levels = c("Early", "Mid", "Late"))
+  )
+
+season_year <- data_season %>%
+  group_by(Year, Season) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    se_GWT = sd(GWT, na.rm = TRUE) / sqrt(sum(!is.na(GWT))),
+    .groups = "drop"
+  )
+
+ggplot(season_year, aes(x = Year, y = mean_GWT, color = Season, fill = Season)) +
+  annotate(
+    "rect",
+    xmin = 2018, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    fill = "grey80",
+    alpha = 0.25
+  ) +
+  annotate(
+    "text",
+    x = 2019.5,
+    y = max(season_year$mean_GWT, na.rm = TRUE),
+    label = "",
+    size = 5,
+    color = "black"
+  ) +
+  geom_ribbon(
+    aes(ymin = mean_GWT - se_GWT, ymax = mean_GWT + se_GWT),
+    alpha = 0.2,
+    color = NA
+  ) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3) +
+  scale_y_reverse() +
+  scale_x_continuous(breaks = sort(unique(season_year$Year))) +
+  labs(
+    title = "Seasonal trend of groundwater table depth (GWT)",
+    x = "Year",
+    y = "Mean GWT (cm)",
+    color = "Season",
+    fill = "Season"
+  ) +
+  theme_thesis +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black")
+  )
+
+
+############################################################
+# 10. SEASONAL TREND OF EC
+# Gap: 2018–2021
+############################################################
+
+ec_seasonal <- dataI %>%
+  filter(Month %in% c(4, 5, 6, 7, 8, 9), !is.na(EC)) %>%
+  mutate(
+    Season = case_when(
+      Month %in% c(4, 5) ~ "Early",
+      Month %in% c(6, 7, 8) ~ "Mid",
+      Month == 9 ~ "Late"
+    ),
+    Season = factor(Season, levels = c("Early", "Mid", "Late"))
+  ) %>%
+  group_by(Year, Season) %>%
+  summarise(
+    mean_EC = mean(EC, na.rm = TRUE),
+    se_EC = sd(EC, na.rm = TRUE) / sqrt(sum(!is.na(EC))),
+    .groups = "drop"
+  )
+
+ggplot(ec_seasonal, aes(x = Year, y = mean_EC, color = Season, fill = Season)) +
+  annotate(
+    "rect",
+    xmin = 2018, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    fill = "grey80",
+    alpha = 0.25
+  ) +
+  annotate(
+    "text",
+    x = 2019.5,
+    y = max(ec_seasonal$mean_EC, na.rm = TRUE),
+    label = "",
+    size = 5,
+    color = "black"
+  ) +
+  geom_ribbon(
+    aes(ymin = mean_EC - se_EC, ymax = mean_EC + se_EC),
+    alpha = 0.2,
+    color = NA
+  ) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3) +
+  scale_x_continuous(breaks = sort(unique(ec_seasonal$Year))) +
+  labs(
+    title = "Seasonal trend of groundwater electrical conductivity (EC)",
+    x = "Year",
+    y = expression("Mean EC (dS m"^-1*")"),
+    color = "Season",
+    fill = "Season"
+  ) +
+  theme_thesis +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black")
+  )
+
+
+############################################################
+# 11. ANNUAL GWT + EC ON SAME GRAPH
+# GWT reversed axis; EC normal axis
+# Gap: 2018–2021
+############################################################
+
+annual_data <- dataI %>%
+  group_by(Year) %>%
+  summarise(
+    GWT_mean = mean(GWT, na.rm = TRUE),
+    GWT_se = sd(GWT, na.rm = TRUE) / sqrt(sum(!is.na(GWT))),
+    EC_mean = mean(EC, na.rm = TRUE),
+    EC_se = sd(EC, na.rm = TRUE) / sqrt(sum(!is.na(EC))),
+    .groups = "drop"
+  )
+
+max_gwt <- max(annual_data$GWT_mean + annual_data$GWT_se, na.rm = TRUE)
+max_ec <- max(annual_data$EC_mean + annual_data$EC_se, na.rm = TRUE)
+scale_factor <- max_gwt / max_ec
+
+annual_data <- annual_data %>%
+  mutate(
+    EC_scaled = max_gwt - (EC_mean * scale_factor),
+    EC_scaled_lower = max_gwt - ((EC_mean - EC_se) * scale_factor),
+    EC_scaled_upper = max_gwt - ((EC_mean + EC_se) * scale_factor)
+  )
+
+ggplot(annual_data, aes(x = Year)) +
+  annotate(
+    "rect",
+    xmin = 2018, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    alpha = 0.25,
+    fill = "grey80"
+  ) +
+  annotate(
+    "text",
+    x = 2019.5,
+    y = max_gwt * 0.95,
+    label = "",
+    size = 5,
+    color = "black"
+  ) +
+  geom_line(aes(y = GWT_mean, color = "GWT"), linewidth = 1.2) +
+  geom_point(aes(y = GWT_mean, color = "GWT"), size = 3) +
+  geom_errorbar(
+    aes(ymin = GWT_mean - GWT_se, ymax = GWT_mean + GWT_se, color = "GWT"),
+    width = 0.15,
+    linewidth = 0.8
+  ) +
+  geom_line(aes(y = EC_scaled, color = "EC"), linewidth = 1.2) +
+  geom_point(aes(y = EC_scaled, color = "EC"), size = 3) +
+  geom_errorbar(
+    aes(ymin = EC_scaled_upper, ymax = EC_scaled_lower, color = "EC"),
+    width = 0.15,
+    linewidth = 0.8
+  ) +
+  scale_y_reverse(
+    name = "GWT (cm; reversed axis)",
+    sec.axis = sec_axis(
+      ~ (max_gwt - .) / scale_factor,
+      name = expression("EC (dS m"^-1*")")
+    )
+  ) +
+  scale_color_manual(
+    name = "",
+    values = c("GWT" = "blue", "EC" = "red")
+  ) +
+  scale_x_continuous(breaks = sort(unique(annual_data$Year))) +
+  labs(
+    title = "Annual mean GWT and EC with standard errors",
+    x = "Year"
+  ) +
+  theme_thesis +
+  theme(
+    legend.position = "top",
+    axis.title.y.left = element_text(color = "black"),
+    axis.title.y.right = element_text(color = "black"),
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black")
+  )
+
+
+############################################################
+# 12. RELATIONSHIP BETWEEN GWT AND EC
+############################################################
+
+ggplot(dataI, aes(x = GWT, y = EC)) +
+  geom_point(alpha = 0.4, size = 2.2, color = "black") +
+  geom_smooth(
+    method = "lm",
+    se = TRUE,
+    linewidth = 1.2,
+    color = "black",
+    fill = "grey70"
+  ) +
+  labs(
+    x = "GWT (cm)",
+    y = expression("EC (dS m"^-1*")"),
+    title = "Relationship between GWT and EC"
+  ) +
+  theme_thesis
+
+
+############################################################
+# 13. δ13C RESPONSE TO CONTINUOUS GWT BY SPECIES
+# LOESS curves
+############################################################
+
+merged_plot_data <- merged_data %>%
+  filter(!is.na(Species_label), !is.na(GWT), !is.na(X13C_mean))
+
+ggplot(merged_plot_data, aes(x = GWT, y = X13C_mean, color = Species_label)) +
+  geom_smooth(
+    method = "loess",
+    se = FALSE,
+    linewidth = 1.6,
+    span = 0.75,
+    na.rm = TRUE
+  ) +
+  scale_color_manual(
+    values = species_colors,
+    labels = species_labels,
+    name = "Species"
+  ) +
+  labs(
+    x = "GWT (cm)",
+    y = expression(delta^13*C~"(‰)")
+  ) +
+  theme_thesis +
+  theme(
+    legend.position = "top"
+  )
+
+
+############################################################
+# 14. δ13C RESPONSE TO CONTINUOUS EC BY SPECIES
+# LOESS curves
+############################################################
+
+merged_plot_data <- merged_data %>%
+  filter(!is.na(Species_label), !is.na(EC), !is.na(X13C_mean))
+
+ggplot(merged_plot_data, aes(x = EC, y = X13C_mean, color = Species_label)) +
+  geom_smooth(
+    method = "loess",
+    se = FALSE,
+    linewidth = 1.6,
+    span = 0.75,
+    na.rm = TRUE
+  ) +
+  scale_color_manual(
+    values = species_colors,
+    labels = species_labels,
+    name = "Species"
+  ) +
+  labs(
+    x = expression("EC (dS m"^-1*")"),
+    y = expression(delta^13*C~"(‰)")
+  ) +
+  theme_thesis +
+  theme(
+    legend.position = "top"
+  )
+
+
+############################################################
+# 15. δ13C BY EC CLASS AND SPECIES
+############################################################
+
+merged_EC_class <- merged_data %>%
+  mutate(
+    EC_class = cut(
+      EC,
+      breaks = c(-Inf, 0.7, 2, 10, 25),
+      labels = c("Non-saline", "Slightly saline", "Moderately saline", "Highly saline"),
+      right = TRUE
+    ),
+    EC_class = factor(
+      EC_class,
+      levels = c("Non-saline", "Slightly saline", "Moderately saline", "Highly saline")
+    )
+  ) %>%
+  filter(!is.na(EC_class), !is.na(Species_label), !is.na(X13C_mean))
+
+ggplot(
+  merged_EC_class,
+  aes(x = EC_class, y = X13C_mean, color = Species_label, group = Species_label)
+) +
+  stat_summary(fun = mean, geom = "line", linewidth = 1.4, na.rm = TRUE) +
+  stat_summary(fun = mean, geom = "point", size = 3.2, na.rm = TRUE) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.15, linewidth = 0.8, na.rm = TRUE) +
+  scale_color_manual(
+    values = species_colors,
+    labels = species_labels,
+    name = "Species"
+  ) +
+  labs(
+    x = "EC class",
+    y = expression(delta^13*C~"(‰)")
+  ) +
+  theme_thesis +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(angle = 25, hjust = 1, color = "black")
+  )
+
+
+############################################################
+# 16. δ13C BY GWT CLASS AND SPECIES
+############################################################
+
+merged_GWT_class <- merged_data %>%
+  mutate(
+    GWT_class = cut(
+      GWT,
+      breaks = c(54.2, 126, 169, 290),
+      labels = c("Shallow", "Intermediate", "Deep"),
+      include.lowest = TRUE
+    ),
+    GWT_class = factor(
+      GWT_class,
+      levels = c("Shallow", "Intermediate", "Deep")
+    )
+  ) %>%
+  filter(!is.na(GWT_class), !is.na(Species_label), !is.na(X13C_mean))
+
+ggplot(
+  merged_GWT_class,
+  aes(x = GWT_class, y = X13C_mean, color = Species_label, group = Species_label)
+) +
+  stat_summary(fun = mean, geom = "line", linewidth = 1.4, na.rm = TRUE) +
+  stat_summary(fun = mean, geom = "point", size = 3.2, na.rm = TRUE) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.15, linewidth = 0.8, na.rm = TRUE) +
+  scale_color_manual(
+    values = species_colors,
+    labels = species_labels,
+    name = "Species"
+  ) +
+  labs(
+    x = "GWT class",
+    y = expression(delta^13*C~"(‰)")
+  ) +
+  theme_thesis +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(angle = 25, hjust = 1, color = "black")
+  )
+##########
+library(dplyr)
+library(ggplot2)
+
+# Unified thesis theme
+theme_thesis <- theme_bw(base_size = 18) +
+  theme(
+    text = element_text(color = "black"),
+    plot.title = element_text(size = 18, face = "bold", color = "black"),
+    axis.title = element_text(size = 18, color = "black"),
+    axis.text = element_text(size = 16, color = "black"),
+    legend.title = element_text(size = 16, color = "black"),
+    legend.text = element_text(size = 15, color = "black"),
+    panel.grid.minor = element_blank()
+  )
+
+# 1. Annual means ± SE
+annual_data <- dataI %>%
+  group_by(Year) %>%
+  summarise(
+    GWT_mean = mean(GWT, na.rm = TRUE),
+    GWT_se   = sd(GWT, na.rm = TRUE) / sqrt(sum(!is.na(GWT))),
+    EC_mean  = mean(EC, na.rm = TRUE),
+    EC_se    = sd(EC, na.rm = TRUE) / sqrt(sum(!is.na(EC))),
+    .groups = "drop"
+  )
+
+# 2. Zoomed GWT axis range
+gwt_top <- 100
+gwt_bottom <- 210
+
+# 3. Rescale EC to fit zoomed GWT axis
+ec_min <- min(annual_data$EC_mean - annual_data$EC_se, na.rm = TRUE)
+ec_max <- max(annual_data$EC_mean + annual_data$EC_se, na.rm = TRUE)
+
+scale_factor <- (gwt_bottom - gwt_top) / (ec_max - ec_min)
+
+annual_data <- annual_data %>%
+  mutate(
+    EC_scaled = gwt_bottom - ((EC_mean - ec_min) * scale_factor),
+    EC_scaled_lower = gwt_bottom - (((EC_mean - EC_se) - ec_min) * scale_factor),
+    EC_scaled_upper = gwt_bottom - (((EC_mean + EC_se) - ec_min) * scale_factor)
+  )
+
+# 4. Plot
+ggplot(annual_data, aes(x = Year)) +
+  
+  # Missing data period
+  annotate(
+    "rect",
+    xmin = 2018, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    alpha = 0.25,
+    fill = "grey80"
+  ) +
+  annotate(
+    "text",
+    x = 2019.5,
+    y = 190,
+    label = "",
+    size = 5,
+    color = "black"
+  ) +
+  
+  # GWT
+  geom_line(aes(y = GWT_mean, color = "GWT"), linewidth = 0.5) +
+  geom_point(aes(y = GWT_mean, color = "GWT"), size = 1) +
+  geom_errorbar(
+    aes(
+      ymin = GWT_mean - GWT_se,
+      ymax = GWT_mean + GWT_se,
+      color = "GWT"
+    ),
+    width = 0.15,
+    linewidth = 0.8
+  ) +
+  
+  # EC
+  geom_line(aes(y = EC_scaled, color = "EC"), linewidth = 0.5) +
+  geom_point(aes(y = EC_scaled, color = "EC"), size = 1) +
+  geom_errorbar(
+    aes(
+      ymin = EC_scaled_upper,
+      ymax = EC_scaled_lower,
+      color = "EC"
+    ),
+    width = 0.15,
+    linewidth = 0.8
+  ) +
+  
+  # Reversed GWT axis + normal EC secondary axis
+  scale_y_reverse(
+    name = "GWT (cm)",
+    limits = c(gwt_bottom, gwt_top),
+    breaks = seq(gwt_top, gwt_bottom, 20),
+    sec.axis = sec_axis(
+      ~ ec_min + ((gwt_bottom - .) / scale_factor),
+      name = expression("EC (dS m"^-1*")")
+    )
+  ) +
+  
+  scale_color_manual(
+    name = "",
+    values = c("GWT" = "blue", "EC" = "red")
+  ) +
+  
+  scale_x_continuous(
+    breaks = sort(unique(annual_data$Year))
+  ) +
+  
+  labs(
+    title = "Annual mean GWT and EC with standard errors",
+    x = "Year"
+  ) +
+  
+  theme_thesis +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black"),
+    axis.title.y.left = element_text(color = "black"),
+    axis.title.y.right = element_text(color = "black")
+  )
+
+################## graph linear trend
+# GWT
+library(dplyr)
+library(ggplot2)
+
+# Prepare September GWT data
+gwt_sep <- dataI %>%
+  filter(Month == 9) %>%
+  group_by(Year) %>%
+  summarise(
+    mean_GWT = mean(GWT, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Plot
+ggplot(gwt_sep, aes(x = Year, y = mean_GWT)) +
+  
+  # Gap
+  annotate(
+    "rect",
+    xmin = 2018, xmax = 2021,
+    ymin = -Inf, ymax = Inf,
+    fill = "grey80",
+    alpha = 0.3
+  ) +
+  annotate(
+    "text",
+    x = 2019.5,
+    y = max(gwt_sep$mean_GWT, na.rm = TRUE),
+    label = "",
+    size = 5
+  ) +
+  
+  # Points + regression
+  geom_point(size = 3, color = "black") +
+  geom_smooth(
+    method = "lm",
+    se = TRUE,
+    color = "blue",
+    fill = "grey70",
+    linewidth = 1.2
+  ) +
+  
+  scale_y_reverse() +
+  
+  labs(
+    title = "Linear trend in groundwater table depth (September)",
+    x = "Year",
+    y = "GWT (cm; reversed axis)"
+  ) +
+  
+  theme_bw(base_size = 18) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, , color = "black"),
+    plot.title = element_text(face = "bold")
+  )
+#EC
+# Prepare August EC data
+ec_aug <- dataI %>%
+  filter(Month == 8) %>%
+  group_by(Year) %>%
+  summarise(
+    mean_EC = mean(EC, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Plot
+ggplot(ec_aug, aes(x = Year, y = mean_EC)) +
+  
+ 
+  # Points + regression
+  geom_point(size = 3, color = "black") +
+  geom_smooth(
+    method = "lm",
+    se = TRUE,
+    color = "red",
+    fill = "grey70",
+    linewidth = 1.2
+  ) +
+  
+  labs(
+    title = "Linear trend in groundwater electrical conductivity (August)",
+    x = "Year",
+    y = expression("EC (dS m"^-1*")")
+  ) +
+  
+  theme_bw(base_size = 18) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1,color = "black"),
+    plot.title = element_text(face = "bold")
+  )
+
+############################### pairwise comparison 
+# ============================================================
+# Pairwise post hoc comparisons among species within EC classes
+# ============================================================
+
+# Packages
+library(lme4)
+library(lmerTest)
+library(emmeans)
+
+# ------------------------------------------------------------
+# 1. Fit the linear mixed-effects model
+# ------------------------------------------------------------
+
+model_ec <- lmer(
+  C13 ~ Species * EC_class + 
+    (1 | Plot) + 
+    (1 | Year),
+  data = merged_data
+)
+
+# ------------------------------------------------------------
+# 2. Type III ANOVA
+# ------------------------------------------------------------
+
+anova(model_ec, type = 3)
+
+# ------------------------------------------------------------
+# 3. Estimated marginal means
+# ------------------------------------------------------------
+
+emm_ec <- emmeans(model_ec, ~ Species | EC_class)
+
+# ------------------------------------------------------------
+# 4. Pairwise comparisons among species within each EC class
+# ------------------------------------------------------------
+
+pairwise_ec <- pairs(
+  emm_ec,
+  adjust = "tukey"
+)
+
+# View results
+pairwise_ec
+
+# ------------------------------------------------------------
+# 5. Convert to dataframe for export/view
+# ------------------------------------------------------------
+
+pairwise_ec_df <- as.data.frame(pairwise_ec)
+
+print(pairwise_ec_df)
+
+# ------------------------------------------------------------
+# 6. Optional: export to Excel
+# ------------------------------------------------------------
+
+library(writexl)
+
+write_xlsx(
+  pairwise_ec_df,
+  "Pairwise_Comparisons_EC_Classes.xlsx"
+)
