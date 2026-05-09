@@ -402,7 +402,7 @@ ggplot(season_year, aes(x = Year, y = mean_GWT, color = Season)) +
     x = "Year",
     y = "Mean GWT (cm)"
   )
-############################################## test if seasona;ity is significant 
+############################################## test if seasonality is significant 
 data_season$Season <- factor(data_season$Season,
                              levels = c("Early", "Mid", "Late"))
 library(lme4)
@@ -646,7 +646,7 @@ model_ec_c13 <- lmer(
 
 anova(model_ec_c13)
 summary(model_ec_c13)
-#################################################Do species with similar access to groundwater differ in δ¹³C?
+################################################# Do species with similar access to GWT differ in δ¹³C?
 gwt_class <- dataI %>%
   filter(!is.na(GWT)) %>%
   mutate(
